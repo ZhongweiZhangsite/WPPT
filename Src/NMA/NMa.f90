@@ -263,7 +263,7 @@ endif
 folder_path = './Eigenvector.dat'
 INQUIRE(FILE=folder_path, EXIST=folder_exists)
  
-IF(folder_exists==.false.) THEN
+IF(.NOT. folder_exists) THEN
     if(myid==root_proc) then
     write(*,*)"ERROR: The file of Eigenvector.dat does not exist..."
     endif
@@ -300,7 +300,7 @@ END IF
 folder_path = './vx.bin'
 INQUIRE(FILE=folder_path, EXIST=folder_exists)
  
-IF(folder_exists==.false.) THEN
+IF(.NOT. folder_exists) THEN
     if(myid==root_proc) then
     write(*,*)"ERROR: The files of v*.bin do not exist..."
     endif
@@ -312,7 +312,7 @@ END IF
 if(myid==root_proc) then
 
     folder_path = './NMAt'
-    INQUIRE(DIRECTORY=folder_path, EXIST=folder_exists)
+    INQUIRE(FILE=folder_path, EXIST=folder_exists)
      
     IF (folder_exists) THEN
         call system("rm -fr NMAt/*")
@@ -323,7 +323,7 @@ if(myid==root_proc) then
     if(NMAw_cw=='T') then
 
         folder_path = './NMAw'
-        INQUIRE(DIRECTORY=folder_path, EXIST=folder_exists)
+        INQUIRE(FILE=folder_path, EXIST=folder_exists)
          
         IF (folder_exists) THEN
             call system("rm -fr NMAw/*")
@@ -336,7 +336,7 @@ if(myid==root_proc) then
     if(SED_cw=='T') then
 
         folder_path = './SED'
-        INQUIRE(DIRECTORY=folder_path, EXIST=folder_exists)
+        INQUIRE(FILE=folder_path, EXIST=folder_exists)
          
         IF (folder_exists) THEN
             call system("rm -fr SED/*")
@@ -349,7 +349,7 @@ if(myid==root_proc) then
     if(DOS_cw=='T') then
 
         folder_path = './DOS'
-        INQUIRE(DIRECTORY=folder_path, EXIST=folder_exists)
+        INQUIRE(FILE=folder_path, EXIST=folder_exists)
          
         IF (folder_exists) THEN
             call system("rm -fr DOS/*")
@@ -418,7 +418,10 @@ if (myid==root_proc) then
     write(*,*) ' '
     write(*,*) 'The atoms in MD inputs:',num,'; in primitive cell:',num_cell,'.'
     write(*,*) 'The nstep,timestep:',Ln,',',dt,'ps.'
-    write(*,'(A20,3I5,A3)') 'The supercell size:',int(maxval(cell_position(:,1))),int(maxval(cell_position(:,2))),int(maxval(cell_position(:,3))),'.'
+    write(*,'(A20,3I5,A3)') 'The supercell size:', &
+    int(maxval(cell_position(:,1))), &
+    int(maxval(cell_position(:,2))), &
+    int(maxval(cell_position(:,3))), '.'
     write(*,*) 'Wavevector number:',n_k,'; branch number:',n_f,'.'
     write(*,*) ' '
     write(*,*) "######## II. Pre-prepared files have been successfully read"
@@ -475,8 +478,11 @@ do ipiece=1,npieces
 
                 do j_num=1, num			  ! all atoms position
           
-                    temp1=cmplx(0.0d0,wavevector(1,m)*cell_position(j_num,1)+wavevector(2,m)*cell_position(j_num,2)+wavevector(3,m)*cell_position(j_num,3))
-                            
+                    temp1 = cmplx(0.0d0, &
+                        wavevector(1,m) * cell_position(j_num,1) + &
+                        wavevector(2,m) * cell_position(j_num,2) + &
+                        wavevector(3,m) * cell_position(j_num,3))        
+                    
                     temp2=exp(2.0*pi*temp1)
                             
                     k=int(cell_position(j_num,4))
@@ -740,7 +746,7 @@ endif
 folder_path = './Eigenvector.dat'
 INQUIRE(FILE=folder_path, EXIST=folder_exists)
  
-IF(folder_exists==.false.) THEN
+IF(.NOT. folder_exists) THEN
     if(myid==root_proc) then
     write(*,*)"ERROR: The file of Eigenvector.dat does not exist..."
     endif
@@ -752,7 +758,7 @@ END IF
 folder_path = './vx.bin'
 INQUIRE(FILE=folder_path, EXIST=folder_exists)
  
-IF(folder_exists==.false.) THEN
+IF(.NOT. folder_exists) THEN
     if(myid==root_proc) then
     write(*,*)"ERROR: The files of v*.bin do not exist..."
     endif
@@ -764,7 +770,7 @@ END IF
 if (myid==root_proc) then
 
     folder_path = './Spatial'
-    INQUIRE(DIRECTORY=folder_path, EXIST=folder_exists)
+    INQUIRE(FILE=folder_path, EXIST=folder_exists)
      
     IF (folder_exists) THEN
         call system("rm -fr Spatial/*")
@@ -810,7 +816,10 @@ if (myid==root_proc) then
     write(*,*) ' '
     write(*,*) 'The atoms in MD inputs:',num,'; in primitive cell:',num_cell,'.'
     write(*,*) 'The nstep:',Ln,'.'
-    write(*,'(A20,3I5,A3)') 'The supercell size:',int(maxval(cell_position(:,1))),int(maxval(cell_position(:,2))),int(maxval(cell_position(:,3))),'.'
+    write(*,'(A20,3I5,A3)') 'The supercell size:', &
+    int(maxval(cell_position(:,1))), &
+    int(maxval(cell_position(:,2))), &
+    int(maxval(cell_position(:,3))), '.'
     write(*,*) 'Wavevector number:',n_k,'; branch number:',n_f,'.'
     write(*,*) ' '
     write(*,*) "######## II. Pre-prepared files have been successfully read"
