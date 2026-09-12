@@ -10,20 +10,22 @@
 program main
 
 use mpi
+use, intrinsic :: iso_c_binding, only: C_INTPTR_T
 include 'fftw3.f'
 
 integer:: i,j,k,m,n,i_sample,n_sample,x
 integer:: Ln,Ln2,n_omega,n_calculation,n_interval,i_step,n1,n2
 integer:: num,num_cell,j_num,num1,num_cell1,dimen
 integer:: i_v,n_k,n_k1,n_f
-integer:: nbins,nlest,recvcount,npieces,ipiece
+integer:: nbins,nlest,recvcount,npieces,ipiece,n_this
 double precision,allocatable:: vector(:),q_position(:),q_mode(:,:),wavevector(:,:)
 double precision,allocatable:: cell_position(:,:),ve_x(:,:),ve_y(:,:),ve_z(:,:)
 double precision,allocatable:: sed_omega(:),sed(:),omega(:),DOS(:)
 double precision:: eigen(2),para,dt,time0,time1
 double complex::  temp1,temp2
 double complex,allocatable:: eigenvector(:,:,:,:),q(:,:),q0(:),q1(:)
-real, parameter :: pi=3.1415926,mass=1.66054e-27,Atom=1.0e-10,pstos=1.0e-12,ev2J=1.60218e-19
+double precision, parameter :: pi=3.141592653589793d0, mass=1.66054d-27, &
+    Atom=1.0d-10, pstos=1.0d-12, ev2J=1.60218d-19
 character::  calcul_mode
 integer	status(MPI_STATUS_SIZE)
 integer(kind=MPI_OFFSET_KIND)	offset
@@ -39,7 +41,7 @@ CHARACTER(256) :: folder_path
 LOGICAL :: folder_exists
 
 integer ierr,myid,numprocs,root_proc,filetype
-integer :: plan
+integer(C_INTPTR_T) :: plan
 
 !----------------------------------------------------------------
 
@@ -161,7 +163,8 @@ if (myid==root_proc) then
             q_position(k)=float(k)
         enddo
     enddo
- 
+else
+    allocate(q_position(1))
 endif
 
 !------------------------make choice and goto calculation blocks----------------
@@ -299,6 +302,8 @@ END IF
 
 folder_path = './vx.bin'
 INQUIRE(FILE=folder_path, EXIST=folder_exists)
+IF(folder_exists) INQUIRE(FILE='./vy.bin', EXIST=folder_exists)
+IF(folder_exists) INQUIRE(FILE='./vz.bin', EXIST=folder_exists)
  
 IF(.NOT. folder_exists) THEN
     if(myid==root_proc) then
@@ -371,7 +376,9 @@ npieces=int(Ln/int(huge(i)/num)*10+1)
 if(npieces<10) then
     npieces=10  !default
 endif
-Ln2=int(Ln/npieces)
+Ln2=Ln/npieces
+if(mod(Ln,npieces)/=0) Ln2=Ln2+1
+npieces=(Ln-1)/Ln2+1
 
 if(myid==root_proc)then
     write(*,*) " "
@@ -397,7 +404,7 @@ do i=1,n_k
         do k=1,num_cell
             do x=1,3
                 read(1,*) eigen(:)
-                eigenvector(i,j,k,x)=cmplx(eigen(1),-eigen(2))
+                eigenvector(i,j,k,x)=cmplx(eigen(1),-eigen(2),kind=kind(0.0d0))
             enddo
         enddo
     enddo
@@ -442,7 +449,6 @@ allocate(ve_x(num,Ln2))
 allocate(ve_y(num,Ln2))
 allocate(ve_z(num,Ln2))
  
-Ln=npieces*Ln2
 allocate(q(sendcount(myid+1),Ln))
 q=cmplx(0.0d0,0.0d0)
  
@@ -450,23 +456,23 @@ call MPI_SCATTERV(q_position(:),sendcount,displs,MPI_DOUBLE_PRECISION,vector(:),
                         MPI_DOUBLE_PRECISION,root_proc,MPI_COMM_WORLD,ierr)
 
 do ipiece=1,npieces
-
+        n_this=min(Ln2,Ln-(ipiece-1)*Ln2)
         if(myid==root_proc) then
            write(*,'(A31,2I7)') '          In calculating block',ipiece,npieces
         endif
 
         call MPI_Barrier(MPI_COMM_WORLD,IERR)
-        offset=num*Ln2*(ipiece-1)*8
+        offset = int(num,kind=MPI_OFFSET_KIND) * int(Ln2,kind=MPI_OFFSET_KIND) * (ipiece-1) * 8_MPI_OFFSET_KIND
         call MPI_File_open(MPI_COMM_WORLD,'vx.bin',MPI_MODE_RDONLY,MPI_INFO_NULL,fh,ierr)
-        call MPI_File_read_at_all(fh,offset,ve_x,num*Ln2, MPI_DOUBLE_PRECISION, status,IERR)
+        call MPI_File_read_at_all(fh,offset,ve_x,num*n_this, MPI_DOUBLE_PRECISION, status,IERR)
         call MPI_File_close(fh, IERR)
 
         call MPI_File_open(MPI_COMM_WORLD,'vy.bin',MPI_MODE_RDONLY,MPI_INFO_NULL,fh,ierr)
-        call MPI_File_read_at_all(fh,offset,ve_y,num*Ln2, MPI_DOUBLE_PRECISION, status,IERR)
+        call MPI_File_read_at_all(fh,offset,ve_y,num*n_this, MPI_DOUBLE_PRECISION, status,IERR)
         call MPI_File_close(fh, IERR)
 
         call MPI_File_open(MPI_COMM_WORLD,'vz.bin',MPI_MODE_RDONLY,MPI_INFO_NULL,fh,ierr)
-        call MPI_File_read_at_all(fh,offset,ve_z,num*Ln2, MPI_DOUBLE_PRECISION, status,IERR)
+        call MPI_File_read_at_all(fh,offset,ve_z,num*n_this, MPI_DOUBLE_PRECISION, status,IERR)
         call MPI_File_close(fh, IERR)
 
         do i=1,sendcount(myid+1)
@@ -474,14 +480,15 @@ do ipiece=1,npieces
             m=int(q_mode(int(vector(i)),1))
             n=int(q_mode(int(vector(i)),2))
              
-            do i_step=1, Ln2				  ! time step
+            do i_step=1, n_this				  ! time step
 
                 do j_num=1, num			  ! all atoms position
           
                     temp1 = cmplx(0.0d0, &
                         wavevector(1,m) * cell_position(j_num,1) + &
                         wavevector(2,m) * cell_position(j_num,2) + &
-                        wavevector(3,m) * cell_position(j_num,3))        
+                        wavevector(3,m) * cell_position(j_num,3), &
+                        kind=kind(0.0d0))
                     
                     temp2=exp(2.0*pi*temp1)
                             
@@ -537,6 +544,8 @@ allocate(sed_omega(n_omega))
 
 if(NMAw_cw=='T') then
 
+    call dfftw_plan_dft_1d(plan,n_interval,q0,q1,FFTW_FORWARD,FFTW_ESTIMATE)
+
     do i=1,sendcount(myid+1)
 
         sed_omega=0.0
@@ -548,9 +557,7 @@ if(NMAw_cw=='T') then
             q0(:)=q(i,n1:n2);q0(:)=q0(:)-sum(q0(:))/float(n_interval)
             q1=cmplx(0.0d0,0.0d0)
 
-            call dfftw_plan_dft_1d(plan,n_interval,q0,q1,FFTW_FORWARD,FFTW_ESTIMATE)
             call dfftw_execute_dft(plan,q0,q1)
-            call dfftw_destroy_plan(plan)
             
             sed_omega=sed_omega+real(q1(1:n_omega))**2/float(n_interval)+imag(q1(1:n_omega))**2/float(n_interval)
              
@@ -568,11 +575,13 @@ if(NMAw_cw=='T') then
         write(1,*) 'wavevector:',m,'Branch:',n
         write(1,*) 'omega     SED'
         do i_step=1, n_omega
-            write(1,*) 1.0/dt/float(n_interval)*float(i_step),sed_omega(i_step)
+            write(1,*) 1.0/dt/float(n_interval)*float(i_step-1),sed_omega(i_step)
         enddo
         close(1)
 
     enddo
+
+    call dfftw_destroy_plan(plan)
 
 endif
  
@@ -757,6 +766,8 @@ END IF
 
 folder_path = './vx.bin'
 INQUIRE(FILE=folder_path, EXIST=folder_exists)
+IF(folder_exists) INQUIRE(FILE='./vy.bin', EXIST=folder_exists)
+IF(folder_exists) INQUIRE(FILE='./vz.bin', EXIST=folder_exists)
  
 IF(.NOT. folder_exists) THEN
     if(myid==root_proc) then
@@ -804,7 +815,7 @@ do i=1,n_k
         do k=1,num_cell
             do x=1,3
                 read(1,*) eigen(:)
-                eigenvector(i,j,k,x)=cmplx(eigen(1),-eigen(2))
+                eigenvector(i,j,k,x)=cmplx(eigen(1),-eigen(2),kind=kind(0.0d0))
             enddo
         enddo
     enddo
