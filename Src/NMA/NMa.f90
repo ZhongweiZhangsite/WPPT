@@ -11,27 +11,27 @@ program main
 
 use mpi
 use, intrinsic :: iso_c_binding, only: C_INTPTR_T
+implicit none
 include 'fftw3.f'
 
 integer:: i,j,k,m,n,i_sample,n_sample,x
 integer:: Ln,Ln2,n_omega,n_calculation,n_interval,i_step,n1,n2
-integer:: num,num_cell,j_num,num1,num_cell1,dimen
-integer:: i_v,n_k,n_k1,n_f
+integer:: num,num_cell,j_num,num1,num_cell1
+integer:: n_k,n_k1,n_f
 integer:: nbins,nlest,recvcount,npieces,ipiece,n_this
-double precision,allocatable:: vector(:),q_position(:),q_mode(:,:),wavevector(:,:)
+double precision,allocatable:: wavevector(:,:)
 double precision,allocatable:: cell_position(:,:),ve_x(:,:),ve_y(:,:),ve_z(:,:)
 double precision,allocatable:: sed_omega(:),sed(:),omega(:),DOS(:)
 double precision:: eigen(2),para,dt,time0,time1
 double complex::  temp1,temp2
 double complex,allocatable:: eigenvector(:,:,:,:),q(:,:),q0(:),q1(:)
-double precision, parameter :: pi=3.141592653589793d0, mass=1.66054d-27, &
-    Atom=1.0d-10, pstos=1.0d-12, ev2J=1.60218d-19
+double precision, parameter :: pi=3.141592653589793d0
 character::  calcul_mode
-integer	status(MPI_STATUS_SIZE)
 integer(kind=MPI_OFFSET_KIND)	offset
-integer  fh,temporal_coh,spatial_coh,endprog
-integer,allocatable:: sendcount(:),displs(:)
-character*16 infile1,infile2,infile3
+integer :: first_mode, handles(3)
+character(len=6), parameter :: velocity_files(3) = ['vx.bin','vy.bin','vz.bin']
+complex(kind=kind(0.0d0)), allocatable :: coeff(:,:)
+double precision, allocatable :: sqrt_mass(:)
 character(len=10) :: file_id
 character(len=50) :: file_name
 character char0
@@ -40,13 +40,10 @@ character*1 NMAw_cw,SED_cw,DOS_cw         ! The control characters to calculate 
 CHARACTER(256) :: folder_path
 LOGICAL :: folder_exists
 
-integer ierr,myid,numprocs,root_proc,filetype
+integer ierr,myid,numprocs,root_proc
 integer(C_INTPTR_T) :: plan
 
 !----------------------------------------------------------------
-
-integer :: tx
-character( Len = 85 ) :: cStr
 
 call CPU_TIME(time0)
     
@@ -109,63 +106,12 @@ END IF
 n_f=3*num_cell
 n_calculation=n_k*n_f
 
-allocate(sendcount(numprocs))
-allocate(displs(numprocs))
-
 nbins=n_calculation/numprocs
 nlest=mod(n_calculation,numprocs)
 
-do i=1,numprocs
-
-    if(i>nlest) then
-        sendcount(i)=nbins
-    else
-        sendcount(i)=nbins+1
-    endif
-
-enddo
-
-displs(1)=0
-do i=2,numprocs
-     displs(i)=displs(i-1)+sendcount(i-1)
-     displs(i)=displs(i)
-enddo
-
-do i=1,numprocs
-    
-    if(myid==(i-1)) then
-        allocate(vector(sendcount(i)))
-        vector(:)=0.0
-        recvcount=sendcount(i)
-    endif
-enddo
-
-allocate(q_mode(n_k*n_f,2))
-q_mode=0.0
-k=0
-do i=1,n_k
-    do j=1,n_f
-        k=k+1
-        q_mode(k,1)=float(i)
-        q_mode(k,2)=float(j)
-    enddo
-enddo
-
-if (myid==root_proc) then
-   
-    allocate(q_position(n_k*n_f))
-    q_position=0.0
-
-    k=0
-    do i=1,n_k
-        do j=1,n_f
-            k=k+1
-            q_position(k)=float(k)
-        enddo
-    enddo
-else
-    allocate(q_position(1))
-endif
+recvcount=nbins
+if(myid<nlest) recvcount=recvcount+1
+first_mode=myid*nbins+min(myid,nlest)+1
 
 !------------------------make choice and goto calculation blocks----------------
 
@@ -395,6 +341,8 @@ do i=1,num
     read(1,*) cell_position(i,:)
 end do
 close(1)
+allocate(sqrt_mass(num),coeff(num,3))
+sqrt_mass=sqrt(cell_position(:,5))
 
 n_f=num_cell*3
 allocate(eigenvector(n_k,n_f,num_cell,3))
@@ -449,11 +397,12 @@ allocate(ve_x(num,Ln2))
 allocate(ve_y(num,Ln2))
 allocate(ve_z(num,Ln2))
  
-allocate(q(sendcount(myid+1),Ln))
-q=cmplx(0.0d0,0.0d0)
+allocate(q(recvcount,Ln))
+q=0.0d0
  
-call MPI_SCATTERV(q_position(:),sendcount,displs,MPI_DOUBLE_PRECISION,vector(:),recvcount,&
-                        MPI_DOUBLE_PRECISION,root_proc,MPI_COMM_WORLD,ierr)
+do x=1,3
+    call open_velocity(velocity_files(x),handles(x))
+enddo
 
 do ipiece=1,npieces
         n_this=min(Ln2,Ln-(ipiece-1)*Ln2)
@@ -463,63 +412,45 @@ do ipiece=1,npieces
 
         call MPI_Barrier(MPI_COMM_WORLD,IERR)
         offset = int(num,kind=MPI_OFFSET_KIND) * int(Ln2,kind=MPI_OFFSET_KIND) * (ipiece-1) * 8_MPI_OFFSET_KIND
-        call MPI_File_open(MPI_COMM_WORLD,'vx.bin',MPI_MODE_RDONLY,MPI_INFO_NULL,fh,ierr)
-        call MPI_File_read_at_all(fh,offset,ve_x,num*n_this, MPI_DOUBLE_PRECISION, status,IERR)
-        call MPI_File_close(fh, IERR)
+        call read_velocity(handles(1),ve_x,offset)
+        call read_velocity(handles(2),ve_y,offset)
+        call read_velocity(handles(3),ve_z,offset)
 
-        call MPI_File_open(MPI_COMM_WORLD,'vy.bin',MPI_MODE_RDONLY,MPI_INFO_NULL,fh,ierr)
-        call MPI_File_read_at_all(fh,offset,ve_y,num*n_this, MPI_DOUBLE_PRECISION, status,IERR)
-        call MPI_File_close(fh, IERR)
-
-        call MPI_File_open(MPI_COMM_WORLD,'vz.bin',MPI_MODE_RDONLY,MPI_INFO_NULL,fh,ierr)
-        call MPI_File_read_at_all(fh,offset,ve_z,num*n_this, MPI_DOUBLE_PRECISION, status,IERR)
-        call MPI_File_close(fh, IERR)
-
-        do i=1,sendcount(myid+1)
+        do i=1,recvcount
  
-            m=int(q_mode(int(vector(i)),1))
-            n=int(q_mode(int(vector(i)),2))
-             
+            m=(first_mode+i-2)/n_f+1
+            n=mod(first_mode+i-2,n_f)+1
+
+            do j_num=1,num
+                k=int(cell_position(j_num,4))
+                temp1=cmplx(0.0d0,sum(wavevector(:,m)*cell_position(j_num,1:3)),kind=kind(0.0d0))
+                temp2=exp(2.0d0*pi*temp1)*sqrt_mass(j_num)
+                coeff(j_num,:)=eigenvector(m,n,k,:)*temp2
+            enddo
+
             do i_step=1, n_this				  ! time step
-
-                do j_num=1, num			  ! all atoms position
-          
-                    temp1 = cmplx(0.0d0, &
-                        wavevector(1,m) * cell_position(j_num,1) + &
-                        wavevector(2,m) * cell_position(j_num,2) + &
-                        wavevector(3,m) * cell_position(j_num,3), &
-                        kind=kind(0.0d0))
-                    
-                    temp2=exp(2.0*pi*temp1)
-                            
-                    k=int(cell_position(j_num,4))
-                      
-                    q(i,(ipiece-1)*Ln2+i_step)=q(i,(ipiece-1)*Ln2+i_step)+&
-                                ve_x(j_num,i_step)*temp2*(eigenvector(m,n,k,1))*sqrt(cell_position(j_num,5))&
-                                +ve_y(j_num,i_step)*temp2*(eigenvector(m,n,k,2))*sqrt(cell_position(j_num,5))&
-                                +ve_z(j_num,i_step)*temp2*(eigenvector(m,n,k,3))*sqrt(cell_position(j_num,5))
-           
-                enddo					  ! all position
-           
-            end do                        !time step
-
+                q(i,(ipiece-1)*Ln2+i_step)=sum(coeff(:,1)*ve_x(:,i_step) &
+                    +coeff(:,2)*ve_y(:,i_step)+coeff(:,3)*ve_z(:,i_step))
+            enddo					                       
         enddo
-
-        call MPI_Barrier(MPI_COMM_WORLD,ierr)
-
 enddo
 
-q=q/sqrt(float(num/num_cell))
+do x=1,3
+    call MPI_File_close(handles(x),ierr)
+enddo
+deallocate(coeff,sqrt_mass)
+
+q=q/sqrt(dble(num/num_cell))
 
 deallocate(eigenvector)
 deallocate(ve_x)
 deallocate(ve_y)
 deallocate(ve_z)
 
-do i=1,sendcount(myid+1)
+do i=1,recvcount
  
-    m=int(q_mode(int(vector(i)),1))
-    n=int(q_mode(int(vector(i)),2))
+    m=(first_mode+i-2)/n_f+1
+    n=mod(first_mode+i-2,n_f)+1
         
     write(file_id, '(i0,A1,i0)') m,'_',n
     file_name = 'NMAt/NMAt_' // trim(adjustl(file_id)) // '.dat'
@@ -529,14 +460,14 @@ do i=1,sendcount(myid+1)
     write(1,*) 'wavevector:',m,'Branch:',n
     write(1,*) 't_evo     real    imag'
     do i_step=1, Ln
-        write(1,*) float(i_step)*dt,real(q(i,i_step)),imag(q(i,i_step))
+        write(1,*) dble(i_step)*dt,real(q(i,i_step)),aimag(q(i,i_step))
     enddo
   	close(1)
 
 enddo
 
-n_interval=int(Ln/5.0)
-n_omega=int(n_interval/2.0)
+n_interval=Ln/5.0
+n_omega=n_interval/2.0
 
 allocate(q0(n_interval))
 allocate(q1(n_interval))
@@ -545,26 +476,24 @@ allocate(sed_omega(n_omega))
 if(NMAw_cw=='T') then
 
     call dfftw_plan_dft_1d(plan,n_interval,q0,q1,FFTW_FORWARD,FFTW_ESTIMATE)
+    call check(plan/=0, 'FFTW plan creation failed')
 
-    do i=1,sendcount(myid+1)
-
-        sed_omega=0.0
+    do i=1,recvcount
+        sed_omega=0.0d0
         do i_sample=1,n_sample
 
-            n1=(i_sample-1)*int((Ln-n_interval)/(n_sample-1))+1
-            n2=(i_sample-1)*int((Ln-n_interval)/(n_sample-1))+n_interval
+            n1=1
+            if(n_sample>1) n1=(i_sample-1)*int((Ln-n_interval)/(n_sample-1))+1
+            n2=n1+n_interval-1
 
-            q0(:)=q(i,n1:n2);q0(:)=q0(:)-sum(q0(:))/float(n_interval)
+            q0(:)=q(i,n1:n2);q0(:)=q0(:)-sum(q0)/float(n_interval)
             q1=cmplx(0.0d0,0.0d0)
-
-            call dfftw_execute_dft(plan,q0,q1)
-            
-            sed_omega=sed_omega+real(q1(1:n_omega))**2/float(n_interval)+imag(q1(1:n_omega))**2/float(n_interval)
-             
+            call dfftw_execute_dft(plan,q0,q1)           
+            sed_omega=sed_omega+abs(q1(1:n_omega))**2/float(n_interval)           
         enddo
-
-        m=int(q_mode(int(vector(i)),1))
-        n=int(q_mode(int(vector(i)),2))
+        sed_omega=sed_omega/n_sample
+        m=(first_mode+i-2)/n_f+1
+        n=mod(first_mode+i-2,n_f)+1
             
         write(file_id, '(i0,A1,i0)') m,'_',n
 
@@ -806,6 +735,8 @@ do i=1,num
     read(1,*) cell_position(i,:)
 end do
 close(1)
+allocate(sqrt_mass(num),coeff(num,3))
+sqrt_mass=sqrt(cell_position(:,5))
 
 n_f=num_cell*3
 allocate(eigenvector(n_k,n_f,num_cell,3))
@@ -842,9 +773,6 @@ endif
 
 call MPI_Barrier(MPI_COMM_WORLD,ierr)
 
-call MPI_SCATTERV(q_position(:),sendcount,displs,MPI_DOUBLE_PRECISION,vector(:),recvcount,&
-                        MPI_DOUBLE_PRECISION,root_proc,MPI_COMM_WORLD,ierr)
-
 !----------------------------------------------------------------------------------------------
 
 if (myid==root_proc) then
@@ -854,67 +782,68 @@ endif
  
 !---------------------------------------------------------------------------------------------
 
-allocate(ve_x(num,Ln))
-allocate(ve_y(num,Ln))
-allocate(ve_z(num,Ln))
+npieces=int(Ln/int(huge(i)/num)*10+1)
+if(npieces<10) then
+    npieces=10  !default
+endif
+Ln2=Ln/npieces
+if(mod(Ln,npieces)/=0) Ln2=Ln2+1
+npieces=(Ln-1)/Ln2+1
 
-allocate(q(1,1))
-q=cmplx(0.0d0,0.0d0)
+allocate(ve_x(num,Ln2))
+allocate(ve_y(num,Ln2))
+allocate(ve_z(num,Ln2))
+do x=1,3
+    call open_velocity(velocity_files(x),handles(x))
+enddo
   
-call MPI_Barrier(MPI_COMM_WORLD,IERR)
-call MPI_File_open(MPI_COMM_WORLD,'vx.bin',MPI_MODE_RDONLY,MPI_INFO_NULL,fh,ierr)
-call MPI_File_read_all(fh,ve_x,num*Ln, MPI_DOUBLE_PRECISION, status,ierr)
-call MPI_File_close(fh, ierr)
-
-call MPI_File_open(MPI_COMM_WORLD,'vy.bin',MPI_MODE_RDONLY,MPI_INFO_NULL,fh,ierr)
-call MPI_File_read_all(fh,ve_y,num*Ln, MPI_DOUBLE_PRECISION, status,ierr)
-call MPI_File_close(fh, ierr)
-
-call MPI_File_open(MPI_COMM_WORLD,'vz.bin',MPI_MODE_RDONLY,MPI_INFO_NULL,fh,ierr)
-call MPI_File_read_all(fh,ve_z,num*Ln, MPI_DOUBLE_PRECISION, status,ierr)
-call MPI_File_close(fh, ierr)
-  
-do i=1,sendcount(myid+1)
-
+do ipiece=1,npieces
+    n_this=min(Ln2,Ln-(ipiece-1)*Ln2)
     if(myid==root_proc) then
-        write(*,'(A31,2I7)') '          In calculating block',i,sendcount(myid+1)
+        write(*,'(A31,2I7)') '          In calculating block',ipiece,npieces
     endif
 
-    m=int(q_mode(int(vector(i)),1))
-    n=int(q_mode(int(vector(i)),2))
-    
-    write(file_id, '(i0,A1,i0)') m,'_',n
-    file_name = 'Spatial/Spatial_' // trim(adjustl(file_id)) // '.dat'
-    open(1,file = trim(file_name))
+    call MPI_Barrier(MPI_COMM_WORLD,ierr)
+    offset=int(num,MPI_OFFSET_KIND)*int(Ln2,MPI_OFFSET_KIND)*(ipiece-1)*8_MPI_OFFSET_KIND
+    call read_velocity(handles(1),ve_x,offset)
+    call read_velocity(handles(2),ve_y,offset)
+    call read_velocity(handles(3),ve_z,offset)
 
-    write(1,*) 'Spatial-time Modal velocity.'
-    write(1,'(A11,I4,A10,I5,I8)') 'wavevector:',m,'Branch:',n,num
-    write(1,*) ' id   real   imag'
+    do i=1,recvcount
+        m=(first_mode+i-2)/n_f+1
+        n=mod(first_mode+i-2,n_f)+1
+        
+        write(file_id, '(i0,A1,i0)') m,'_',n
+        file_name = 'Spatial/Spatial_' // trim(adjustl(file_id)) // '.dat'
+        if(ipiece==1) then
+            open(1,file = trim(file_name),status='replace',action='write')
+            write(1,*) 'Spatial-time Modal velocity.'
+            write(1,'(A11,I4,A10,I5,I8)') 'wavevector:',m,'Branch:',n,num
+            write(1,*) ' id   real   imag'
+        else
+            open(1,file=trim(file_name),status='old',position='append',action='write')
+        endif
 
-    do i_step=1, Ln                  ! time step
-
-        do j_num=1, num              ! all atoms position
-      
+        do j_num=1,num                 ! all atoms position
             k=int(cell_position(j_num,4))
-                
-            q(1,1)= ve_x(j_num,i_step)*(eigenvector(m,n,k,1))*sqrt(cell_position(j_num,5))&
-                          +ve_y(j_num,i_step)*(eigenvector(m,n,k,2))*sqrt(cell_position(j_num,5))&
-                          +ve_z(j_num,i_step)*(eigenvector(m,n,k,3))*sqrt(cell_position(j_num,5))
+            coeff(j_num,:)=eigenvector(m,n,k,:)*sqrt_mass(j_num)
+        enddo
 
-            write(1,'(I8,2E15.7)') j_num,real(q(1,1)),imag(q(1,1))
-
-        enddo                      ! all position
-
-        write(1,*)
-
-    end do                         !time step
-    close(1)
-
+        do i_step=1,n_this                 ! time step
+            do j_num=1,num
+                temp1=coeff(j_num,1)*ve_x(j_num,i_step)+coeff(j_num,2)*ve_y(j_num,i_step)+coeff(j_num,3)*ve_z(j_num,i_step)
+                write(1,'(I8,2E15.7)') j_num,real(temp1),aimag(temp1)
+            enddo
+            write(1,*)
+        enddo
+        close(1)
+    enddo
 enddo
 
-deallocate(ve_x)
-deallocate(ve_y)
-deallocate(ve_z)
+do x=1,3
+    call MPI_File_close(handles(x),ierr)
+enddo
+deallocate(ve_x,ve_y,ve_z,coeff,sqrt_mass)
 
 call MPI_Barrier(MPI_COMM_WORLD,ierr)
 
@@ -947,5 +876,43 @@ write(*,*) 'The used times:',time1-time0,'seconds.'
 endif
 
 call MPI_FINALIZE(ierr)
- 
+
+contains
+
+subroutine check(ok,message)
+    logical, intent(in) :: ok
+    character(len=*), intent(in) :: message
+    integer :: code
+    logical :: failed,any_failed
+    failed=.not.ok
+    call MPI_Allreduce(failed,any_failed,1,MPI_LOGICAL,MPI_LOR,MPI_COMM_WORLD,code)
+    if(.not.any_failed) return
+    if(failed) write(*,*) 'ERROR on rank',myid,': ',message
+    call MPI_BARRIER(MPI_COMM_WORLD,code)
+    call MPI_FINALIZE(code)
+    stop
+end subroutine
+
+subroutine open_velocity(name,handle)
+    character(len=*), intent(in) :: name
+    integer, intent(out) :: handle
+    integer :: code
+
+    call MPI_File_open(MPI_COMM_WORLD,name,MPI_MODE_RDONLY,MPI_INFO_NULL,handle,code)
+    call check(code==MPI_SUCCESS, 'Cannot open '//name)
+end subroutine
+
+subroutine read_velocity(handle,values,position)
+    integer, intent(in) :: handle
+    double precision, contiguous, intent(out) :: values(:,:)
+    integer(kind=MPI_OFFSET_KIND), intent(in) :: position
+    integer :: code,got,read_status(MPI_STATUS_SIZE)
+
+    call MPI_File_read_at_all(handle,position,values,num*n_this,MPI_DOUBLE_PRECISION,read_status,code)
+    call check(code==MPI_SUCCESS, 'Cannot read velocity block')
+    got=0
+    call MPI_Get_count(read_status,MPI_DOUBLE_PRECISION,got,code)
+    call check(code==MPI_SUCCESS.and.got==num*n_this, 'Incomplete velocity block')
+end subroutine
+
 end program
