@@ -42,7 +42,7 @@ file_have=os.path.exists(filename)
 if file_have==False:
     
     print('ERROR: The file of CONTROL.WPPT does not exist...')
-    sys.exit()
+    sys.exit(1)
     
 else:
                     
@@ -89,7 +89,7 @@ if calculation_mode!='1':
     if len(fm[35].split())!=2 and len(fm[35].split())!=4:
         
         print('ERROR: The temperature settings are inaccurate...')
-        sys.exit()
+        sys.exit(1)
         
     elif len(fm[35].split())==2:
         
@@ -110,9 +110,9 @@ if calculation_mode!='1':
     size=fm[37].split()[1]
     if size=='True':
         
-        if len(fm[37].split())<3:
+        if len(fm[37].split())!=3:
             print('ERROR: The size settings are inaccurate...')
-            sys.exit()
+            sys.exit(1)
             
         if len(fm[37].split())==3:
             T_size=float(fm[37].split()[2])
@@ -144,7 +144,7 @@ file_have=os.path.exists(filename)
 if file_have==False:
     
     print('ERROR: The file of frequency.dat does not exist...')
-    sys.exit()
+    sys.exit(1)
     
 else:
     
@@ -179,8 +179,8 @@ if calculation_mode=='3':
     
     for iv in range(Nkpoints):
         for ib in range(Nbranch):
-            tau_particle[iv,ib]=float(fl[1+ib+iv*Nbranch].split()[1])
-            tau_wave[iv,ib]=float(fc[1+ib+iv*Nbranch].split()[1])
+            tau_particle[iv,ib]=float(fl[1+ib+iv*Nbranch].split()[-1])
+            tau_wave[iv,ib]=float(fc[1+ib+iv*Nbranch].split()[-1])
     
 else: 
     
@@ -253,7 +253,7 @@ if calculation_mode=='2' or calculation_mode=='3':
     if file_have==False:
         
         print('ERROR: The file of Groupvelocity.dat does not exist...')
-        sys.exit()
+        sys.exit(1)
         
     else:
         
@@ -273,7 +273,7 @@ if calculation_mode=='2' or calculation_mode=='3':
     if file_have==False:
         
         print('ERROR: The file of Kpoints.dat does not exist...')
-        sys.exit()
+        sys.exit(1)
         
     else: 
          

@@ -15,46 +15,50 @@ module wl_trans_temp
 
 implicit none
 double complex,intent(in):: modal_velocity(:)
-double precision,intent(in):: width_coh(:),omega_target
-double precision,intent(in):: Size_WP,time(:),dt
-integer,intent(in):: Step_displace
+double precision,intent(in):: width_coh(:),time(:)
+double precision,value:: omega_target,Size_WP,dt
+integer,value:: Step_displace
 
-integer:: displace,a1,a2,width_number
+integer:: displace,center,a1,a2,width_number
 integer:: j,ia
 double precision:: width,temp1,temp3,temp4
-double complex:: tmp,tmp1,tmp2,tmp3
+double precision,parameter:: pi=acos(-1.0d0)
+double complex:: tmp1,tmp2,tmp3
 double precision,intent(out):: wavelet_results_node(:,:)
 
 displace=blockDim%x*(blockIdx%x-1)+threadIdx%x
+if(displace>size(wavelet_results_node,2)) return
+
+center=displace*Step_displace
 
 width_number=size(width_coh)
 width=maxval(width_coh)
 
-a1=int(maxval((/(time(displace*Step_displace)-1.1*Size_WP*width)/dt,1.0d0/)))
-a2=int(minval((/(time(displace*Step_displace)+1.1*Size_WP*width)/dt,maxval(time)/dt/)))
+a1=max(1,center-ceiling(1.1d0*Size_WP*width/dt))
+a2=min(size(time),center+ceiling(1.1d0*Size_WP*width/dt))
 
-if(float(a2-a1)*dt>2.0*Size_WP*width) then
+if(dble(a2-a1)*dt>=2.0d0*Size_WP*width) then
 
     do j=1,width_number
          
         width=width_coh(j)
          
-        !a1=int(maxval((/(time(displace*Step_displace)-1.15*Size_WP*width)/dt,1.0d0/)))
-        !a2=int(minval((/(time(displace*Step_displace)+1.15*Size_WP*width)/dt,maxval(time)/dt/)))
+        a1=max(1,center-ceiling(1.1d0*Size_WP*width/dt))
+        a2=min(size(time),center+ceiling(1.1d0*Size_WP*width/dt))
 
-        temp1=0.0;tmp3=cmplx(0.0,0.0)
+        temp1=0.0d0;tmp3=cmplx(0.0d0,0.0d0,kind=kind(0.0d0))
         
         do ia=a1,a2
               
-            temp3=omega_target*(time(ia)-time(displace*Step_displace))
-            temp4=(time(ia)-time(displace*Step_displace))**2
+            temp3=omega_target*(time(ia)-time(center))
+            temp4=(time(ia)-time(center))**2
                             
-            if(sqrt(temp4)<Size_WP*width) then
-
-                tmp1=exp(cmplx(0.0,2.0*3.1415926*temp3))*exp(-temp4/(width)**2*4.0*log(2.0))
+            if(temp4<(Size_WP*width)**2) then
+                
+                tmp1=exp(cmplx(0.0d0,2.0d0*pi*temp3,kind=kind(0.0d0)))*exp(-temp4/width**2*4.0d0*log(2.0d0))
                 tmp2=tmp1*modal_velocity(ia)
                     
-                temp1=temp1+real(tmp1)**2+imag(tmp1)**2
+                temp1=temp1+real(tmp1)**2+aimag(tmp1)**2
                 tmp3=tmp3+tmp2
                         
             endif
@@ -62,7 +66,7 @@ if(float(a2-a1)*dt>2.0*Size_WP*width) then
         enddo
         
         temp1=sqrt(temp1)
-        wavelet_results_node(j,displace)=real(tmp3/temp1)**2+imag(tmp3/temp1)**2
+        wavelet_results_node(j,displace)=real(tmp3/temp1)**2+aimag(tmp3/temp1)**2
         wavelet_results_node(j,displace)=wavelet_results_node(j,displace)/sqrt(width)
                
     enddo

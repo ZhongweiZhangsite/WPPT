@@ -19,26 +19,24 @@ integer:: i,j,k,Ln,num_time,width_number,ii,ierr
 integer:: Min_time,Max_time,Step_time,displace,Step_displace
 integer:: n_f,n_k,num_cell,na,nb,nc,n,ik,ib,wvector,branch,f(1)
 integer:: i_sample,n_sample,n_interval,n1,n2,cut_off
-double precision:: pos(2),width,dt
+double precision:: pos(2),width,dt,peak_power
 double precision:: time0,time1
 double precision:: omega_target,tau_up,tau_down,sc_factor1,Size_WP
 double precision:: Min_width,Max_width,Step_width
 double precision,allocatable:: wavelet_results_node(:,:),coh_density(:),width_coh(:)
-double precision,allocatable:: omega0(:),time(:),omega(:),fft_node(:,:)
+double precision,allocatable:: omega0(:,:),time(:)
 double precision,allocatable:: cor_each(:,:),cor_ave(:),wave_in(:)
 double complex,allocatable::modal_velocity(:)
 
-double precision,device:: omega_targetd,dtd,Size_WPd
-integer,device:: Step_displaced
 double precision,device,allocatable:: width_cohd(:),timed(:),wave_ind(:),corrd(:)
-double precision,device,allocatable:: wavelet_results_noded(:,:),omegad(:)
+double precision,device,allocatable:: wavelet_results_noded(:,:)
 double complex,device,allocatable:: modal_velocityd(:)
 
-real, parameter :: pi=3.1415926,mass=1.66054e-27,A2m=1.0e-10,ps2s=1.0e-12,ev2J=1.60218e-19,hbar=6.626e-34
+double precision,parameter:: mass=1.66054d-27,A2m=1.0d-10,ps2s=1.0d-12,planck=6.626d-34
 
 character:: char0,TCD_WC,Omega_OR,decay_WC,each_WC
-character(len=10) :: file_id
-character(len=50) :: file_name
+character(len=64) :: file_id
+character(len=256) :: file_name
 
 CHARACTER(256) :: folder_path
 LOGICAL :: folder_exists
@@ -75,10 +73,6 @@ read(1,*) char0,TCD_WC
 read(1,*) char0,decay_WC
 read(1,*) char0,each_WC
 close(1)
-
-dtd=dt
-Size_WPd=Size_WP
-Step_displaced=Step_displace
 
 !-----------------------------------Initialization-----------------------------------------
 
@@ -125,21 +119,21 @@ write(*,*) ' '
 
 Min_width=tau_down !/dt/(2.0*sqrt(2*log(2.0)))      !1.0/maxval(vector_target(:2))*sc_factor1
 Max_width=tau_up !/dt/(2.0*sqrt(2*log(2.0)))        !1.0/maxval(vector_target(:2))*tau_up  ! considering the maximum coherence time
-Step_width=(Max_width-Min_width)/float(width_number)
+Step_width=(Max_width-Min_width)/dble(width_number-1)
 
-cut_off=int(Max_width*Size_WP/dt/Step_displace)         ! cut-off at the begin and end
+cut_off=ceiling(Max_width*Size_WP/dt/Step_displace)         ! cut-off at the begin and end
 
 allocate(width_coh(width_number))
 allocate(width_cohd(width_number))
 
 do i=1,width_number
-width_coh(i)=Min_width+float(i-1)*Step_width
+    width_coh(i)=Min_width+dble(i-1)*Step_width
 enddo
 
 width_cohd=width_coh
 
-if(Max_width>maxval(time)*0.9) then
-write(*,*) 'ERROR: Maximun coherence time is not reasonable...'
+if(maxval(width_coh)*2.0d0*Size_WP>time(Ln)-time(1)) then
+write(*,*) 'ERROR: The coherence time is too long...'
 stop
 endif
 
@@ -152,11 +146,6 @@ write(*,'(A23,I9,A2)') ' The cut-off steps:  ',cut_off,'.'
 write(*,*) ' '
 write(*,*) '------------------------------------------------------------------------'
 write(*,*) "######## III. GPU parallel calculation is beginning..."
-
-if(Max_width*2.0*Size_WP>maxval(time)) then
-write(*,*) 'ERROR: The coherence time is too long...'
-stop
-endif
 
 write(*,*) ' '
 
@@ -235,17 +224,13 @@ else
 endif
 
 
-if(Omega_OR=='F') then
-    allocate(omega(Ln))
-    allocate(omegad(Ln))
-    do i=1,Ln
-        omega(i)=1.0/dt/float(Ln)*float(i)
+if(Omega_OR=='T') then
+    allocate(omega0(n_f+1,n_k))
+    open(1,file='frequency.dat')
+    do i=1,n_k
+        read(1,*) omega0(:,i)
     enddo
-    omegad=omega
-
-    allocate(fft_node(Ln,2))
-  !  allocate(fft_noded(Ln))
-         
+    close(1)      
 endif
 
 write(*,'(A43)') '                      wavevector-branch:'
@@ -267,7 +252,7 @@ do ik=1,n_k
 
         do i=1,Ln
             read(1,*) time(i),pos(:)
-            modal_velocity(i)=cmplx(pos(1),pos(2))
+            modal_velocity(i)=cmplx(pos(1),pos(2),kind=kind(0.0d0))
         enddo
         close(1)
         
@@ -277,15 +262,7 @@ do ik=1,n_k
 
         if(Omega_OR=='T') then
 
-            open(1,file='frequency.dat')
-            do i=1,(wvector-1)
-            read(1,*)
-            enddo
-            allocate(omega0(branch+1))
-            read(1,*) omega0
-            omega_target=omega0(branch+1)
-            close(1)
-            deallocate(omega0)
+            omega_target=omega0(branch+1,wvector)
  
         else
              
@@ -295,33 +272,30 @@ do ik=1,n_k
             read(1,*)
             read(1,*)
             read(1,*)
-            ii=0
-            do while(.true.)
-                read(1,*,iostat=ierr)  pos(:)
-                if(ierr/=0)exit
-                    ii=ii+1
-                    fft_node(ii,:)=pos(:)
+            peak_power=-1.0d0
+            omega_target=0.0d0
+            do
+                read(1,*,iostat=ierr) pos(:)
+                if(ierr/=0) exit
+                if(pos(1)>0.0d0 .and. pos(2)>peak_power) then
+                    peak_power=pos(2)
+                    omega_target=pos(1)
+                endif
             enddo
             close(1)
 
-            f(1)=maxloc(fft_node(:,2),1)
-            omega_target=fft_node(int(f(1)),1)
- 
         endif
 
 !-----------------------------wavelet transform-------------------------------------------
 
-        omega_targetd=omega_target
-
         tBlock = dim3(tPB,1,1)
-        grid = dim3(ceiling(real(num_time)/tBlock%x),1,1)
+        grid = dim3((num_time+tPB-1)/tPB,1,1)
 
-        call Cal_temp_1D<<<grid, tBlock>>>(modal_velocityd,width_cohd,omega_targetd,&
-                Size_WPd,timed,dtd,Step_displaced,wavelet_results_noded)
+        call Cal_temp_1D<<<grid, tBlock>>>(modal_velocityd,width_cohd,omega_target,&
+                Size_WP,timed,dt,Step_displace,wavelet_results_noded)
 
         wavelet_results_node=wavelet_results_noded
-        wavelet_results_node=wavelet_results_node*0.5*mass*(A2m/ps2s)**2/(hbar/ps2s*omega_target)
-        wavelet_results_node=wavelet_results_node*2.0
+        wavelet_results_node=wavelet_results_node*mass*(A2m/ps2s)**2/(planck/ps2s*omega_target)
 
 !-----------------------------output transformc-------------------------------------------
 
@@ -333,7 +307,7 @@ do ik=1,n_k
             open(1,file=trim(file_name))
             write(1,*) 't_evo   tau_c   Ph_number'
 
-            do i=cut_off,num_time-cut_off
+            do i=cut_off+1,num_time-cut_off
                 do j=1,width_number
                     write(1,'(3E15.7)') time(i*Step_displace),width_coh(j),wavelet_results_node(j,i)
                 enddo
@@ -344,7 +318,7 @@ do ik=1,n_k
 
         coh_density=0.0d0
 
-        do i=cut_off,num_time-cut_off
+        do i=cut_off+1,num_time-cut_off
             coh_density=coh_density+wavelet_results_node(:,i)
         enddo
         
@@ -367,16 +341,17 @@ do ik=1,n_k
             cor_each=0.0
 
             tBlock = dim3(tPB,1,1)
-            grid = dim3(ceiling(real(n_interval)/tBlock%x),1,1)
+            grid = dim3((n_interval+tPB-1)/tPB,1,1)
 
             do j=1,width_number
 
                     do i_sample=1,n_sample
 
-                        n1=(i_sample-1)*int((num_time-2.0*cut_off-n_interval)/(n_sample-1))+1+cut_off
-                        n2=(i_sample-1)*int((num_time-2.0*cut_off-n_interval)/(n_sample-1))+n_interval+cut_off
-        
-                        wave_in(:)=wavelet_results_node(j,n1:n2);wave_in(:)=wave_in(:)-sum(wave_in(:))/float(n_interval)
+                        n1=cut_off+1+nint(dble(i_sample-1)*dble(num_time-2*cut_off-n_interval)/dble(max(1,n_sample-1)))
+                        n2=n1+n_interval-1
+
+                        wave_in=wavelet_results_node(j,n1:n2)
+                        wave_in=wave_in-sum(wave_in)/dble(n_interval)
                         wave_ind=wave_in
   
                         call Cal_cor1D<<<grid, tBlock>>>(wave_ind,corrd)
@@ -393,12 +368,12 @@ do ik=1,n_k
                 write(file_id, '(i0,A1,i0)') ik,'_',ib
                 file_name = 'Decay_coh/decay_coh_' // trim(adjustl(file_id)) // '.dat'
                 open(1,file=trim(file_name))
-                write(1,*) 'evo_t   decay',width_number,n_interval
+                write(1,*) 'cor_t   decay',width_number,n_interval
 
                 do j=1,width_number
                     write(1,*) width_coh(j)
                     do i=1,n_interval
-                        write(1,*)  time(i*Step_displace),cor_each(j,i)
+                        write(1,*)  dble(i-1)*dt*Step_displace,cor_each(j,i)
                     enddo
                 enddo
                 close(1)
@@ -413,10 +388,10 @@ do ik=1,n_k
             write(file_id, '(i0,A1,i0)') ik,'_',ib
             file_name = 'Decay/decay_' // trim(adjustl(file_id)) // '.dat'
             open(1,file=trim(file_name))
-            write(1,*) 'evo_t decay'
+            write(1,*) 'cor_t decay'
 
             do i=1,n_interval
-                write(1,*)  time(i*Step_displace),cor_ave(i)
+                write(1,*)  dble(i-1)*dt*Step_displace,cor_ave(i)
             enddo
             close(1)
 

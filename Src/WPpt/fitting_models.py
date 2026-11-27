@@ -9,11 +9,10 @@ import numpy as np
 import os
 import sys
 from scipy.optimize import curve_fit
-np.seterr(divide='ignore', invalid='ignore')
 
 def lorentz(w,I0,w0,gamma):
 
-    return I0/((w-w0)**2+gamma)
+    return I0/(1+((w-w0)/gamma)**2)   
 
 def decay(t,taul):
     
@@ -32,7 +31,7 @@ def spectroscopy_fitting(date_info,nsample,omega):
     
     filename5='tau_P%s.dat'%(date_info)
     fP=open(filename5,'w')
-    fP.write('The conventional lifetimes from lorentzian fitting'+'\n') 
+    fP.write('The particle lifetimes from spectroscopy fitting'+'\n') 
     
     filename6='tau_C%s.dat'%(date_info)
     fC=open(filename6,'w')
@@ -42,7 +41,7 @@ def spectroscopy_fitting(date_info,nsample,omega):
     file_have=os.path.exists(filename)
     if file_have==False:
         print('The files of NMAw* do not exist...')
-        sys.exit()
+        sys.exit(1)
         
     else:
         
@@ -63,7 +62,7 @@ def spectroscopy_fitting(date_info,nsample,omega):
             file_have=os.path.exists(filename)
             if file_have==False:
                print('ERROR: The file of %s does not exist...'%(filename))
-               sys.exit()
+               sys.exit(1)
                
             else:
                     
@@ -84,7 +83,7 @@ def spectroscopy_fitting(date_info,nsample,omega):
                 file_have=os.path.exists(filename)
                 if file_have==False:
                     print('ERROR: The file of %s does not exist...'%(filename))
-                    sys.exit()
+                    sys.exit(1)
                     
                 else:
                         
@@ -102,39 +101,33 @@ def spectroscopy_fitting(date_info,nsample,omega):
             shift=0.1
             df=fre[1]-fre[0]
                 
-            p1=np.max([0,int((fre[int(np.argmax(ffy[:int(N_total/2)]))]-shift)/df)])
-            p2=int((fre[int(np.argmax(ffy[:int(N_total/2)]))]+shift)/df)
+            p1=np.max([0,int((fre[int(np.argmax(ffy))]-shift)/df)])
+            p2=int((fre[int(np.argmax(ffy))]+shift)/df)
                 
             fx=fre[p1:p2]
             fy=ffy[p1:p2]
                 
-            Aguess=np.max(fy)
+            Iguess=np.max(fy)
             Wguess=fx[int(np.argmax(fy))]
     
-            j=0
-            for i in range(len(fx)):
-                if fy[i]>Aguess*0.2 :
-                    j=j+1
-    
-            Gguess=(j*(fx[2]-fx[1]))**2
+            j=np.count_nonzero(fy>0.2*Iguess)
+            Gguess=max(j*df/4.0,df/2.0)
                      
             popt, pcov = curve_fit(lorentz,fx,fy,maxfev=500000,\
-            bounds=([Aguess*0.3,Wguess*0.5,Gguess*0.3],[Aguess*2,Wguess*1.5,Gguess*1.5]),\
-            p0=[np.max(fy),fx[int(np.argmax(fy))],Gguess])
-            tau_particle0=1/2/np.sqrt(popt[2])
+            bounds=([Iguess*0.3,Wguess*0.5,Gguess*0.3],[Iguess*2,Wguess*1.5,Gguess*1.5]),\
+            p0=[Iguess,Wguess,Gguess])
+            tau_particle0=1.0/(4.0*np.pi*popt[2])
             tau_particle[iv,ib]=tau_particle0
             
             omega0=popt[1] 
-            Gguess=(tau_particle0)**2*np.pi**2/2/np.log(2)
-            Sguess=np.pi/(tau_particle0)/4.0/np.pi
-            #Bguess=Aguess
-            popt, pcov = curve_fit(spectroscopy,fx,fy,bounds=([Aguess*0.3,Gguess*0.7,Sguess*0.7],[Aguess*2,Gguess*2,Sguess*2]),maxfev=500000)
+            Gguess=np.log(2.0)/popt[2]**2
+            Sguess=1/(tau_particle0)/4.0/np.pi
+            popt, pcov = curve_fit(spectroscopy,fx,fy,maxfev=500000,\
+            bounds=([Iguess*0.3,Gguess*0.7,Sguess*0.7],[Iguess*2,Gguess*2,Sguess*2]),\
+            p0=[Iguess,Gguess,Sguess])
                 
-            popt[1]=popt[1]/(4.0*np.pi**2/8/np.log(2))
-            tau_p=np.sqrt(popt[1])*np.sqrt(2) 
-            tau_particle[iv,ib]=1/4/np.pi/popt[2]
-            
-            tau_wave[iv,ib]=tau_p
+            tau_particle[iv,ib]=1.0/(4.0*np.pi*popt[2])
+            tau_wave[iv,ib]=np.sqrt(2.0*np.log(2.0)*popt[1])/np.pi
             
             fP.write('%f %f '%(omega[iv,ib],tau_particle[iv,ib])+'\n')
             fC.write('%f %f '%(omega[iv,ib],tau_wave[iv,ib])+'\n')
@@ -155,7 +148,7 @@ def density_tauC(date_info,nsample,omega):
     file_have=os.path.exists(filename)
     if file_have==False:
         print('The files of TauC_Dens-1/* do not exist...')
-        sys.exit()
+        sys.exit(1)
         
     else:
         
@@ -174,7 +167,7 @@ def density_tauC(date_info,nsample,omega):
             file_have=os.path.exists(filename)
             if file_have==False:
                 print('ERROR: The file of %s does not exist...'%(filename))
-                sys.exit()
+                sys.exit(1)
                 
             else:
                     
@@ -195,7 +188,7 @@ def density_tauC(date_info,nsample,omega):
                 
                 if file_have==False:
                     print('ERROR: The file of %s does not exist...'%(filename))
-                    sys.exit()
+                    sys.exit(1)
                     
                 else:
                         
@@ -229,7 +222,7 @@ def decay_taul(date_info,nsample,omega,tauC):
     file_have=os.path.exists(filename)
     if file_have==False:
         print('The files of Decay-1/* do not exist...')
-        sys.exit()
+        sys.exit(1)
         
     else:
        
@@ -244,11 +237,11 @@ def decay_taul(date_info,nsample,omega,tauC):
     for iv in range(Nkpoints):
         for ib in range(Nbranch):            
             
-            filename='Decay-1/decay_1_1.dat'
+            filename='Decay-1/decay_%d_%d.dat'%(iv+1,ib+1)
             file_have=os.path.exists(filename)
             if file_have==False:
                 print('ERROR: The file of %s does not exist...'%(filename))
-                sys.exit()
+                sys.exit(1)
                 
             else:
                     
@@ -269,7 +262,7 @@ def decay_taul(date_info,nsample,omega,tauC):
                file_have=os.path.exists(filename)
                if file_have==False:
                    print('ERROR: The file of %s does not exist...'%(filename))
-                   sys.exit()
+                   sys.exit(1)
                    
                else:
                        
@@ -284,9 +277,9 @@ def decay_taul(date_info,nsample,omega,tauC):
             Decay=Decay/float(nsample)
            
             taup=tauC[iv,ib]                
-            popt, pcov = curve_fit(decay,Decay[:,0],Decay[:,1],maxfev=500000,p0=[taup])
-                
-            tau_particle[iv,ib]=abs(popt[0])
+            popt, pcov = curve_fit(decay,Decay[:,0],Decay[:,1],maxfev=500000,p0=[taup],bounds=(np.finfo(float).eps,np.inf))
+
+            tau_particle[iv,ib]=popt[0]
                 
             fP.write('%f  %f '%(omega[iv,ib],tau_particle[iv,ib])+'\n')
     
@@ -306,7 +299,7 @@ def conventional_taul(date_info,nsample,omega):
     file_have=os.path.exists(filename)
     if file_have==False:
         print('ERROR: The files of NMAw-1/* do not exist...')
-        sys.exit()
+        sys.exit(1)
         
     else:
         
@@ -362,27 +355,23 @@ def conventional_taul(date_info,nsample,omega):
             shift=0.1
             df=fre[1]-fre[0]
                 
-            p1=np.max([0,int((fre[int(np.argmax(ffy[:int(N_total/2)]))]-shift)/df)])
-            p2=int((fre[int(np.argmax(ffy[:int(N_total/2)]))]+shift)/df)
+            p1=np.max([0,int((fre[int(np.argmax(ffy))]-shift)/df)])
+            p2=int((fre[int(np.argmax(ffy))]+shift)/df)
                 
             fx=fre[p1:p2]
             fy=ffy[p1:p2]
                     
-            Aguess=np.max(fy)
+            Iguess=np.max(fy)
             Wguess=fx[int(np.argmax(fy))]
     
-            j=0
-            for i in range(len(fx)):
-                if fy[i]>Aguess*0.2 :
-                    j=j+1
+            j=np.count_nonzero(fy>0.2*Iguess)
+            Gguess=max(j*df/4.0, df/2.0)
 
-            Gguess=(j*(fx[2]-fx[1]))**2
-            Bguess=Aguess
             popt, pcov = curve_fit(lorentz,fx,fy,maxfev=500000,\
-            bounds=([Aguess*0.3,Wguess*0.5,Gguess*0.3],[Aguess*2,Wguess*1.5,Gguess*1.5]),\
-            p0=[np.max(fy),fx[int(np.argmax(fy))],Gguess])
+            bounds=([Iguess*0.3,Wguess*0.5,Gguess*0.3],[Iguess*2,Wguess*1.5,Gguess*1.5]),\
+            p0=[Iguess,Wguess,Gguess])
             
-            tau_particle[iv,ib]=1/2/np.sqrt(popt[2])
+            tau_particle[iv,ib]=1.0/(4.0*np.pi*popt[2])
          
             fNMA.write('%f  %f  %f'%(omega[iv,ib],popt[1],tau_particle[iv,ib])+'\n')
     

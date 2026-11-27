@@ -16,28 +16,26 @@ use wl_trans_spatial
 use cudafor
 
 implicit none
-integer:: i,j,k,Ln,Ln2,num_time,width_number,ndimen
-integer:: Min_time,Max_time,Step_time,displace,Step_displace
-integer:: nk,n_k,num_cell,n_f,na,nb,nc,n,ik,ib,nstep
-integer:: n1,n2
+integer:: i,j,Ln,Ln2,width_number,ndimen
+integer:: n_k,num_cell,n_f,n,ik,ib,nstep
 integer,allocatable:: do_id(:)
 
 double precision,allocatable:: wavevector(:,:),cell_position(:,:),cell_period(:,:),mass_id(:)
-double precision:: width,dt,pos(2)
-double precision:: time0,time1,x,rate
+double precision:: pos(2),x,rate,extent(3)
 double precision:: vector_target(3),lc_up,lc_down,sc_factor1,Size_WP
 double precision:: Min_width,Max_width,Step_width
 double precision,allocatable:: wavelet_results_node(:,:),coh_density(:),width_coh(:)
 double complex,allocatable::modal_velocity(:)
 
-double precision,device:: vector_targetd(3)
-double precision,device,allocatable:: modal_velocityd(:),cell_positiond(:,:),cell_periodd(:,:),width_cohd(:)
+double precision,device:: vector_targetd(3),extentd(3)
+double complex,device,allocatable:: modal_velocityd(:)
+double precision,device,allocatable:: cell_positiond(:,:),cell_periodd(:,:),width_cohd(:)
 double precision,device,allocatable:: wavelet_results_noded(:,:)
 integer,device,allocatable:: do_idd(:)
 
-character char0,Spatial_cw,SCD_WC
-character(len=10) :: file_id
-character(len=50) :: file_name
+character char0,SCD_WC
+character(len=64) :: file_id
+character(len=256) :: file_name
 
 integer::tPB=32
 type(dim3) :: grid, tBlock
@@ -127,6 +125,8 @@ cell_position(:,1)=cell_position(:,1)-minval(cell_position(:,1))
 cell_position(:,2)=cell_position(:,2)-minval(cell_position(:,2))
 cell_position(:,3)=cell_position(:,3)-minval(cell_position(:,3))
 cell_positiond=cell_position
+extent=maxval(cell_position,dim=1)
+extentd=extent
 
 inquire(file='periodicity.dat',exist=isExist)
 
@@ -163,12 +163,17 @@ Ln2=0
 do i=1,Ln
      
     call random_number(x)
-    if(x<(1.0/rate) .or. x==(1.0/rate)) then
+    if(x<=1.0d0/rate) then
         Ln2=Ln2+1
         do_id(Ln2)=i
     endif
 
 enddo
+
+if(Ln2==0) then
+write(*,*) 'ERROR: No spatial centers selected, reduce Ndisplace.'
+stop
+endif
 
 do_idd=do_id
 
@@ -189,18 +194,18 @@ write(*,*) ' '
 
 Min_width=lc_down !/(2.0*sqrt(2*log(2.0)))      !1.0/maxval(vector_target(:2))*sc_factor1
 Max_width=lc_up !/(2.0*sqrt(2*log(2.0)))        !1.0/maxval(vector_target(:2))*lc_up  ! considering the maximum coherence time
-Step_width=(Max_width-Min_width)/float(width_number)
+Step_width=(Max_width-Min_width)/dble(width_number-1)
 
 allocate(width_coh(width_number))
 allocate(width_cohd(width_number))
 
 do i=1,width_number
-    width_coh(i)=Min_width+float(i-1)*Step_width 
+    width_coh(i)=Min_width+dble(i-1)*Step_width 
 enddo
 
 width_cohd=width_coh
 
-if(Max_width*2.0*Size_WP>maxval(cell_position(:,:))) then
+if(any(maxval(width_coh)*2.0d0*Size_WP>extent(1:ndimen))) then
 write(*,*) 'ERROR: The coherence length is too long...'
 stop
 endif
@@ -242,9 +247,7 @@ endif
 !----------------------------allocation---------------------------------
 
 tBlock = dim3(tPB,1,1)
-grid = dim3(int(real(Ln2)/tBlock%x),1,1)
-
-Ln2=tBlock%x*grid%x
+grid = dim3((Ln2+tPB-1)/tPB,1,1)
 
 allocate(wavelet_results_node(width_number,Ln2))
 allocate(wavelet_results_noded(width_number,Ln2))
@@ -256,235 +259,86 @@ allocate(modal_velocityd(Ln))
 allocate(coh_density(width_number))
 
 !---------------------------------------------------------
-
-if(ndimen==1) then
   
-    do ik=1,n_k
+do ik=1,n_k
         
-        write(*,'(A30,2I7)') '    In calculating Kpoints', ik, n_k
+    write(*,'(A30,2I7)') '    In calculating Kpoints', ik, n_k
 
-        vector_target=wavevector(:,ik)
-        vector_targetd=vector_target
+    vector_target=wavevector(:,ik)
+    vector_targetd=vector_target
 
-        do ib=1,n_f
+    do ib=1,n_f
 
-            !----------------------------------------read modal velocity from file------------------------------
+        !----------------------------------------read modal velocity from file------------------------------
 
-            write(file_id, '(i0,A1,i0)') ik,'_',ib
-            file_name = 'Spatial/Spatial_' // trim(adjustl(file_id)) // '.dat'
+        write(file_id, '(i0,A1,i0)') ik,'_',ib
+        file_name = 'Spatial/Spatial_' // trim(adjustl(file_id)) // '.dat'
 
-            inquire(file=trim(file_name),exist=isExist)
-            if(isExist) then
-                open(1,file=trim(file_name))
-                do i=1,3
-                read(1,*)
-                enddo
-                do i=1,(nstep-1)*(Ln+1)
-                read(1,*)
-                enddo
-
-                do i=1,Ln
-                    read(1,*) j,pos(:)
-                    modal_velocity(i)=cmplx(pos(1),pos(2))
-                enddo
-                close(1)
-                modal_velocityd=modal_velocity
-            else
-                write(*,*) "ERROR: The files of Spatial/Spatial_* do not exist..."
-                stop
-            endif
-
-            !--------------------------------------------1D transform----------------------------------------
-
-            call Cal_spatial_1D<<<grid, tBlock>>>(modal_velocityd,cell_positiond,cell_periodd,width_cohd,vector_targetd,do_idd,wavelet_results_noded)
-
-            wavelet_results_node=wavelet_results_noded
-
-            if(SCD_WC=='T') then
-
-                write(file_id, '(i0,A1,i0,A1,i0)') ik,'_',ib,'_',nstep
-                file_name = 'Sp_C_D/spa_len_' // trim(adjustl(file_id)) // '.dat'
-
-                open(1,file=trim(file_name))
-                write(1,*) 'x  y  z  l_c  Ph_number'
-
-                do i=1,Ln2
-                    do j=1,width_number
-                        write(1,'(5E15.7)') cell_position(do_id(i),1),cell_position(do_id(i),2),cell_position(do_id(i),3),width_coh(j),wavelet_results_node(j,i)
-                    enddo
-                enddo
-
-                close(1)
-        
-            endif
-
-            coh_density=0.0d0
-            do i=1,Ln2
-                coh_density=coh_density+wavelet_results_node(:,i)
-            enddo
-            coh_density=coh_density/sum(coh_density)
-
-            write(file_id, '(i0,A1,i0,A1,i0)') ik,'_',ib,'_',nstep
-            file_name = 'LenC_Dens/coh_' // trim(adjustl(file_id)) // '.dat'
-            
+        inquire(file=trim(file_name),exist=isExist)
+        if(isExist) then
             open(1,file=trim(file_name))
-            write(1,*) 'l_c  SAPND'
-            do j=1,width_number
-                write(1,*)  width_coh(j),coh_density(j)
+            do i=1,3
+            read(1,*)
+            enddo
+            do i=1,(nstep-1)*(Ln+1)
+            read(1,*)
+            enddo
+
+            do i=1,Ln
+                read(1,*) j,pos(:)
+                modal_velocity(i)=cmplx(pos(1),pos(2),kind=kind(0.0d0))
             enddo
             close(1)
+            modal_velocityd=modal_velocity
+        else
+            write(*,*) "ERROR: The files of Spatial/Spatial_* do not exist..."
+            stop
+        endif
 
+        !----------------------------------Spatial transform along the dimensions selected by ndimen----------------------------------
+
+        call Cal_spatial<<<grid, tBlock>>>(modal_velocityd,cell_positiond,cell_periodd,width_cohd, &
+            vector_targetd,do_idd,Size_WP,ndimen,extentd,wavelet_results_noded)
+
+        wavelet_results_node=wavelet_results_noded
+
+        if(SCD_WC=='T') then
+
+            write(file_id, '(i0,A1,i0,A1,i0)') ik,'_',ib,'_',nstep
+            file_name = 'Sp_C_D/spa_len_' // trim(adjustl(file_id)) // '.dat'
+
+            open(1,file=trim(file_name))
+            write(1,*) 'x  y  z  l_c  Ph_number'
+
+            do i=1,Ln2
+                do j=1,width_number
+                    write(1,'(5E15.7)') cell_position(do_id(i),:),width_coh(j),wavelet_results_node(j,i)
+                enddo
+            enddo
+
+            close(1)
+        
+        endif
+
+        coh_density=0.0d0
+        do i=1,Ln2
+            coh_density=coh_density+wavelet_results_node(:,i)
         enddo
+        coh_density=coh_density/sum(coh_density)
+
+        write(file_id, '(i0,A1,i0,A1,i0)') ik,'_',ib,'_',nstep
+        file_name = 'LenC_Dens/coh_' // trim(adjustl(file_id)) // '.dat'
+            
+        open(1,file=trim(file_name))
+        write(1,*) 'l_c  SAPND'
+        do j=1,width_number
+            write(1,*)  width_coh(j),coh_density(j)
+        enddo
+        close(1)
+
     enddo
+enddo
  
-elseif(ndimen==2) then
-
-    do ik=1,n_k
-        
-        write(*,'(A27,2I7)') ' In calculating Kpoints', ik, n_k
-
-        vector_target=wavevector(:,ik)
-        vector_targetd=vector_target
-
-        do ib=1,n_f
-
-!----------------------------------------read modal velocity from file------------------------------
-
-            write(file_id, '(i0,A1,i0)') ik,'_',ib
-            file_name = 'Spatial/Spatial_' // trim(adjustl(file_id)) // '.dat'
-            open(1,file=trim(file_name))
-            do i=1,3
-            read(1,*)
-            enddo
-
-            do i=1,(nstep-1)*(Ln+1)
-            read(1,*)
-            enddo
-
-            do i=1,Ln
-                read(1,*) j,pos(:)
-                modal_velocity(i)=cmplx(pos(1),pos(2))
-            enddo
-            close(1)
-            modal_velocityd=modal_velocity
-
-!--------------------------------------------2D transform----------------------------------------
-
-            call Cal_spatial_2D<<<grid, tBlock>>>(modal_velocityd,cell_positiond,cell_periodd,width_cohd,vector_targetd,do_idd,wavelet_results_noded)
-
-            wavelet_results_node=wavelet_results_noded
-            
-            if(SCD_WC=='T') then
-
-                write(file_id, '(i0,A1,i0,A1,i0)') ik,'_',ib,'_',nstep
-                file_name = 'Sp_C_D/spa_len' // trim(adjustl(file_id)) // '.dat'
-     
-                open(1,file=trim(file_name))
-                write(1,*) 'x  y  z  l_c  Ph_number'
-
-                    do i=1,Ln2
-                        do j=1,width_number
-                            write(1,'(5E15.7)') cell_position(do_id(i),1),cell_position(do_id(i),2),cell_position(do_id(i),3),width_coh(j),wavelet_results_node(j,i)
-                        enddo
-                    enddo
-                 
-                close(1)
-
-            endif
-
-            coh_density=0.0d0
-            do i=1,Ln2
-                coh_density=coh_density+wavelet_results_node(:,i)
-            enddo
-            coh_density=coh_density/sum(coh_density)
-            
-            write(file_id, '(i0,A1,i0,A1,i0)') ik,'_',ib,'_',nstep
-            file_name = 'LenC_Dens/coh_' // trim(adjustl(file_id)) // '.dat'
-            
-            open(1,file=trim(file_name))
-            write(1,*) 'l_c   SAPND'
-            do j=1,width_number
-                write(1,*)  width_coh(j),coh_density(j)
-            enddo
-            close(1)
-
-        enddo
-    enddo
-
-elseif(ndimen==3) then
-
-    do ik=1,n_k
-        
-        write(*,'(A27,2I7)') ' In calculating Kpoints', ik, n_k
-
-        vector_target=wavevector(:,ik)
-        vector_targetd=vector_target
-
-        do ib=1,n_f
-
-!----------------------------------------read modal velocity from file------------------------------
-
-            write(file_id, '(i0,A1,i0)') ik,'_',ib
-            file_name = 'Spatial/Spatial_' // trim(adjustl(file_id)) // '.dat'
-            open(1,file=trim(file_name))
-            do i=1,3
-            read(1,*)
-            enddo
-
-            do i=1,(nstep-1)*(Ln+1)
-            read(1,*)
-            enddo
-
-            do i=1,Ln
-                read(1,*) j,pos(:)
-                modal_velocity(i)=cmplx(pos(1),pos(2))
-            enddo
-            close(1)
-            modal_velocityd=modal_velocity
-
-!--------------------------------------------3D transform----------------------------------------
-
-            call Cal_spatial_3D<<<grid, tBlock>>>(modal_velocityd,cell_positiond,cell_periodd,width_cohd,vector_targetd,do_idd,wavelet_results_noded)
-
-            wavelet_results_node=wavelet_results_noded
-
-            if(SCD_WC=='T') then
-
-                write(file_id, '(i0,A1,i0,A1,i0)') ik,'_',ib,'_',nstep
-                file_name = 'Sp_C_D/spa_len' // trim(adjustl(file_id)) // '.dat'
-
-                open(1,file=trim(file_name))
-                write(1,*) 'x  y  z  l_c  Ph_number'
-
-                    do i=1,Ln2
-                        do j=1,width_number
-                            write(1,'(5E15.7)') cell_position(do_id(i),1),cell_position(do_id(i),2),cell_position(do_id(i),3),width_coh(j),wavelet_results_node(j,i)
-                        enddo
-                    enddo
-                close(1)
-
-            endif
-
-            coh_density=0.0d0
-            do i=1,Ln2
-                coh_density=coh_density+wavelet_results_node(:,i)
-            enddo
-            coh_density=coh_density/sum(coh_density)
-            
-            write(file_id, '(i0,A1,i0,A1,i0)') ik,'_',ib,'_',nstep
-            file_name = 'LenC_Dens/coh_' // trim(adjustl(file_id)) // '.dat'
-            
-            open(1,file=trim(file_name))
-            write(1,*) 'l_c   SAPND'
-            do j=1,width_number
-                write(1,*)  width_coh(j),coh_density(j)
-            enddo
-            close(1)
-
-        enddo
-    enddo
-
-endif
 
 !------------------------------------------------------------------------
  write(*,*) ' '

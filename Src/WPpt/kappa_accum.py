@@ -36,7 +36,7 @@ def kappa_mfp(Temperature,NN,MFP,mode_k_clas_part,mode_k_quan_part,mode_k_clas_w
     
             for i in range(NN):
                    
-                if MFP_1[j-1]<MFP[i,0] and MFP_1[j]>MFP[i,0] :
+                if MFP_1[j-1]<=MFP[i,0] and MFP_1[j]>MFP[i,0] :
     
                     accum_k_clas_part[j,T]=accum_k_clas_part[j,T]+mode_k_clas_part[i,T]    
                     accum_k_quan_part[j,T]=accum_k_quan_part[j,T]+mode_k_quan_part[i,T]
@@ -45,7 +45,7 @@ def kappa_mfp(Temperature,NN,MFP,mode_k_clas_part,mode_k_quan_part,mode_k_clas_w
                     modal_quan_part[j,T]=modal_quan_part[j,T]+mode_k_quan_part[i,T]
                        
                          
-                if MFP_1[j-1]<MFP[i,1] and MFP_1[j]>MFP[i,1]:
+                if MFP_1[j-1]<=MFP[i,1] and MFP_1[j]>MFP[i,1]:
                          
                     accum_k_clas_wav[j,T]=accum_k_clas_wav[j,T]+mode_k_clas_wav[i,T]    
                     accum_k_quan_wav[j,T]=accum_k_quan_wav[j,T]+mode_k_quan_wav[i,T]
@@ -53,12 +53,11 @@ def kappa_mfp(Temperature,NN,MFP,mode_k_clas_part,mode_k_quan_part,mode_k_clas_w
                     modal_clas_wav[j,T]=modal_clas_wav[j,T]+mode_k_clas_wav[i,T]    
                     modal_quan_wav[j,T]=modal_quan_wav[j,T]+mode_k_quan_wav[i,T]
                
-                if 1==1:
-                    accum_k_quan_part[j,T]=accum_k_quan_part[j,T]+accum_k_quan_part[j-1,T]
-                    accum_k_clas_part[j,T]=accum_k_clas_part[j,T]+accum_k_clas_part[j-1,T]
-                   
-                    accum_k_quan_wav[j,T]=accum_k_quan_wav[j,T]+accum_k_quan_wav[j-1,T]
-                    accum_k_clas_wav[j,T]=accum_k_clas_wav[j,T]+accum_k_clas_wav[j-1,T]
+        
+            accum_k_quan_part[j,T]+=accum_k_quan_part[j-1,T]
+            accum_k_clas_part[j,T]+=accum_k_clas_part[j-1,T]    
+            accum_k_quan_wav[j,T]+=accum_k_quan_wav[j-1,T]
+            accum_k_clas_wav[j,T]+=accum_k_clas_wav[j-1,T]
         
         accum_k_clas_part[:,T]=accum_k_clas_part[:,T]/np.sum(weight)
         accum_k_quan_part[:,T]=accum_k_quan_part[:,T]/np.sum(weight)
@@ -74,7 +73,7 @@ def kappa_mfp(Temperature,NN,MFP,mode_k_clas_part,mode_k_quan_part,mode_k_clas_w
          
         filename='MFP_kappa%dK.dat'%(int(Temperature[T]))
         f1=open(filename,'w')
-        f1.write('omega/THz  p-k_clas  p-k_quan  w-k_clas  w-k_quan'+'\n')
+        f1.write('MFP/A  p-k_clas  p-k_quan  w-k_clas  w-k_quan'+'\n')
             
         filename='MFP_accum_kappa%dK.dat'%(int(Temperature[T]))
         f2=open(filename,'w')
@@ -115,11 +114,11 @@ def kappa_modal(Temperature,frequency,MFP,mode_k_clas_part,mode_k_quan_part,mode
         modal_classical_wave[0,T]=0.0;modal_quantum_wave[0,T]=0.0 
        
         for j in range(1,Ntotal):
-             k1=0
+             
              for i in range(len(frequency)):
                
-                 if omega_1[j-1]<frequency[i] and omega_1[j]>frequency[i] :
-                     k1=k1+1
+                 if omega_1[j-1]<=frequency[i] and omega_1[j]>frequency[i] :
+                     
                      accumulative_kappa_classical_particle[j,T]=accumulative_kappa_classical_particle[j,T]+mode_k_clas_part[i,T]    
                      accumulative_kappa_quantum_particle[j,T]=accumulative_kappa_quantum_particle[j,T]+mode_k_quan_part[i,T]
                     
@@ -132,12 +131,10 @@ def kappa_modal(Temperature,frequency,MFP,mode_k_clas_part,mode_k_quan_part,mode
                      modal_classical_wave[j,T]=modal_classical_wave[j,T]+mode_k_clas_wav[i,T]    
                      modal_quantum_wave[j,T]=modal_quantum_wave[j,T]+mode_k_quan_wav[i,T]
            
-             if 1==1:
-                accumulative_kappa_quantum_particle[j,T]=accumulative_kappa_quantum_particle[j,T]+accumulative_kappa_quantum_particle[j-1,T]
-                accumulative_kappa_classical_particle[j,T]=accumulative_kappa_classical_particle[j,T]+accumulative_kappa_classical_particle[j-1,T]
-               
-                accumulative_kappa_quantum_wave[j,T]=accumulative_kappa_quantum_wave[j,T]+accumulative_kappa_quantum_wave[j-1,T]
-                accumulative_kappa_classical_wave[j,T]=accumulative_kappa_classical_wave[j,T]+accumulative_kappa_classical_wave[j-1,T]
+            accumulative_kappa_quantum_particle[j,T]+=accumulative_kappa_quantum_particle[j-1,T]
+            accumulative_kappa_classical_particle[j,T]+=accumulative_kappa_classical_particle[j-1,T]
+            accumulative_kappa_quantum_wave[j,T]+=accumulative_kappa_quantum_wave[j-1,T]
+            accumulative_kappa_classical_wave[j,T]+=accumulative_kappa_classical_wave[j-1,T]
          
     
         accumulative_kappa_classical_particle[:,T]=accumulative_kappa_classical_particle[:,T]/np.sum(weight)

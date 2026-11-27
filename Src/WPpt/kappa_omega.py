@@ -16,18 +16,13 @@ global hbar
 hbar=6.62607015e-22         
   
 def cv_classical(T,w):
-    
-    heat=0.0
-    heat=heat+kb
                     
-    return heat
+    return kb
 
 def cv_quantum(T,w):
     
-    heat=0.0
-    heat=heat+kb*(hbar*w/kb/T)**2*np.exp(hbar*w/kb/T)\
-                    /(np.exp(hbar*w/kb/T)-1)**2
-    
+    x=hbar*w/(kb*T)
+    heat=kb*x**2*np.exp(x)/(np.exp(x)-1)**2
     return heat
 
 def kappa_w(volume,Temperature,omega,tau_particle,tau_wave,velocity,weight,isotope):
@@ -49,7 +44,7 @@ def kappa_w(volume,Temperature,omega,tau_particle,tau_wave,velocity,weight,isoto
     
         if file_have==False:
             print('ERROR: The file of BTE.w_isotopic does not exist...')
-            sys.exit()
+            sys.exit(1)
             
         else:        
             f=open(filename,'r')
@@ -65,7 +60,7 @@ def kappa_w(volume,Temperature,omega,tau_particle,tau_wave,velocity,weight,isoto
             
             if n!=Nkpoints*Nbranch:
                 print('ERROR: Number of modes in BTE.w_isotopic are inconsistent with nkpoitns*nbranch...')
-                sys.exit()
+                sys.exit(1)
                 
     for T in range(len(Temperature)):
         
@@ -74,29 +69,30 @@ def kappa_w(volume,Temperature,omega,tau_particle,tau_wave,velocity,weight,isoto
         f1.write('omega/THz  p-k_clas  p-k_quan  w-k_clas  w-k_quan'+'\n')
         
         k=-1    
-        for j in range(Nbranch):
-            for i in range(Nkpoints):
+        for i in range(Nkpoints):
+            for j in range(Nbranch):
                
                 k=k+1;frequency[k]=omega[i,j]
                 times=tau_particle[i,j]
                 if isotope=='True':                
-                    times=1.0/(1.0/times+tau_isotope(k,1))
-                mode_kappa_classical_particle[k,T]=1.0e-8*cv_classical(Temperature[T],frequency[k])/volume*(velocity[k,0]**2+velocity[k,1]**2+velocity[k,2]**2)/3.0*times*weight[i]
-                mode_kappa_quantum_particle[k,T]=1.0e-8*cv_quantum(Temperature[T],frequency[k])/volume*(velocity[k,0]**2+velocity[k,1]**2+velocity[k,2]**2)/3.0*times*weight[i]
+                    times=1.0/(1.0/times+tau_isotope[k,1])
+                mode_kappa_classical_particle[k,T]=1.0e22*cv_classical(Temperature[T],frequency[k])/volume*(velocity[k,0]**2+velocity[k,1]**2+velocity[k,2]**2)/3.0*times*weight[i]
+                mode_kappa_quantum_particle[k,T]=1.0e22*cv_quantum(Temperature[T],frequency[k])/volume*(velocity[k,0]**2+velocity[k,1]**2+velocity[k,2]**2)/3.0*times*weight[i]
                 
                 MFP[k,0]=times*np.sqrt((velocity[k,0]**2+velocity[k,1]**2+velocity[k,2]**2)/3.0)
                 
-                times=np.sqrt(np.pi/4.0/np.log(2))*tau_wave[i,j]*np.exp(tau_wave[i,j]**2/128.0/np.log(2)/tau_particle[i,j]**2)
                 if tau_particle[i,j]==0.0:
                     times=np.sqrt(np.pi/4.0/np.log(2))*tau_wave[i,j]*np.exp(1.0/128.0/np.log(2))
+                else:
+                    times=np.sqrt(np.pi/4.0/np.log(2))*tau_wave[i,j]*np.exp(tau_wave[i,j]**2/128.0/np.log(2)/tau_particle[i,j]**2)
                
                 if isotope=='True':                
-                    times=1.0/(1.0/times+tau_isotope(k,1))
+                    times=1.0/(1.0/times+tau_isotope[k,1])
                     
                 MFP[k,1]=times*np.sqrt((velocity[k,0]**2+velocity[k,1]**2+velocity[k,2]**2)/3.0)
                 
-                mode_kappa_classical_wave[k,T]=1.0e-8*cv_classical(Temperature[T],frequency[k])/volume*(velocity[k,0]**2+velocity[k,1]**2+velocity[k,2]**2)/3.0*weight[i]*times
-                mode_kappa_quantum_wave[k,T]=1.0e-8*cv_quantum(Temperature[T],frequency[k])/volume*(velocity[k,0]**2+velocity[k,1]**2+velocity[k,2]**2)/3.0*weight[i]*times
+                mode_kappa_classical_wave[k,T]=1.0e22*cv_classical(Temperature[T],frequency[k])/volume*(velocity[k,0]**2+velocity[k,1]**2+velocity[k,2]**2)/3.0*weight[i]*times
+                mode_kappa_quantum_wave[k,T]=1.0e22*cv_quantum(Temperature[T],frequency[k])/volume*(velocity[k,0]**2+velocity[k,1]**2+velocity[k,2]**2)/3.0*weight[i]*times
                 
                 f1.write('%f  %f  %f  %f  %f'%(frequency[k],mode_kappa_classical_particle[k,T],mode_kappa_quantum_particle[k,T],mode_kappa_classical_wave[k,T],mode_kappa_quantum_wave[k,T])+'\n')
         f1.close()

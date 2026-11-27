@@ -15,7 +15,7 @@ module cor_transform
 implicit none
 double precision,intent(in):: q1(:)
 
-integer:: i,j,n,displace
+integer:: i,n,displace
 
 double precision:: temp1
 double precision,intent(out):: cor_node(:)
@@ -23,18 +23,14 @@ double precision,intent(out):: cor_node(:)
 displace=blockDim%x*(blockIdx%x-1)+threadIdx%x
 
 n=size(q1)
-j=0;temp1=0.0
+if(displace>n) return
+temp1=0.0d0
 
-do i=1,n-displace
-    j=j+1
-    temp1=temp1+q1(i)*q1(i+displace)
+do i=1,n-(displace-1)
+    temp1=temp1+q1(i)*q1(i+(displace-1))
 enddo
 
-if(j>0) then
-    cor_node(displace)=temp1/float(j)
-else
-    cor_node(displace)=0.0d0
-endif
+cor_node(displace)=temp1/dble(n-(displace-1))
  
 end subroutine Cal_cor1D
 end module cor_transform
