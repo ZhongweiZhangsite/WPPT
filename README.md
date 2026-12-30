@@ -7,7 +7,7 @@
 - Sebastian Volz <volz@iis.u-tokyo.ac.jp>, Laboratoire des Solides Irradiés, Ecole Polytechnique, UMR CNRS 7642, CEA/DRF/IRAMIS
 - Jie Chen <jie@tongji.edu.cn>, Tongji University
 - Masahiro Nomura <nomura@iis.u-tokyo.ac.jp>, Institute of Industrial Science, The University of Tokyo
-- Xiaoyu Huang <xiaoyu@my.swjtu.edu.cn>, School of Physical Science and Technology, Southwest Jiaotong University
+- Xiaoyu Huang <a806484213@gmail.com>, School of Physical Science and Technology, Southwest Jiaotong University
 
 ## The code contains three modules:
 
