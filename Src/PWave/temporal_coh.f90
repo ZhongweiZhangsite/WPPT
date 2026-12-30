@@ -328,7 +328,7 @@ do ik=1,n_k
         file_name = 'TauC_Dens/coh_' // trim(adjustl(file_id)) // '.dat'
 
         open(1,file=trim(file_name))
-        write(1,*) 'tau_c   SAPND'
+        write(1,*) 'tau_c   TAPND'
         do j=1,width_number
             write(1,*)  width_coh(j),coh_density(j)
         enddo

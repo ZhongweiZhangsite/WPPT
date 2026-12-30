@@ -312,7 +312,7 @@ void DumpCustom::init_style()
   if (binary && domain->triclinic == 0)
     header_choice = &DumpCustom::header_binary;
   else if (binary && domain->triclinic == 1)
-    header_choice = &DumpCustom::header_binary_triclinic;
+    header_choice = &DumpCustom::header_binary;
   else if (!binary && domain->triclinic == 0)
     header_choice = &DumpCustom::header_item;
   else if (!binary && domain->triclinic == 1)

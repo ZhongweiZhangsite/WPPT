@@ -115,21 +115,21 @@ def kappa_modal(Temperature,frequency,MFP,mode_k_clas_part,mode_k_quan_part,mode
        
         for j in range(1,Ntotal):
              
-             for i in range(len(frequency)):
-               
-                 if omega_1[j-1]<=frequency[i] and omega_1[j]>frequency[i] :
-                     
-                     accumulative_kappa_classical_particle[j,T]=accumulative_kappa_classical_particle[j,T]+mode_k_clas_part[i,T]    
-                     accumulative_kappa_quantum_particle[j,T]=accumulative_kappa_quantum_particle[j,T]+mode_k_quan_part[i,T]
-                    
-                     accumulative_kappa_classical_wave[j,T]=accumulative_kappa_classical_wave[j,T]+mode_k_clas_wav[i,T]    
-                     accumulative_kappa_quantum_wave[j,T]=accumulative_kappa_quantum_wave[j,T]+mode_k_quan_wav[i,T]
-                   
-                     modal_classical_particle[j,T]=modal_classical_particle[j,T]+mode_k_clas_part[i,T]    
-                     modal_quantum_particle[j,T]=modal_quantum_particle[j,T]+mode_k_quan_part[i,T]
-                   
-                     modal_classical_wave[j,T]=modal_classical_wave[j,T]+mode_k_clas_wav[i,T]    
-                     modal_quantum_wave[j,T]=modal_quantum_wave[j,T]+mode_k_quan_wav[i,T]
+            for i in range(len(frequency)):
+            
+                if omega_1[j-1]<=frequency[i] and omega_1[j]>frequency[i] :
+                 
+                    accumulative_kappa_classical_particle[j,T]=accumulative_kappa_classical_particle[j,T]+mode_k_clas_part[i,T]    
+                    accumulative_kappa_quantum_particle[j,T]=accumulative_kappa_quantum_particle[j,T]+mode_k_quan_part[i,T]
+                
+                    accumulative_kappa_classical_wave[j,T]=accumulative_kappa_classical_wave[j,T]+mode_k_clas_wav[i,T]    
+                    accumulative_kappa_quantum_wave[j,T]=accumulative_kappa_quantum_wave[j,T]+mode_k_quan_wav[i,T]
+                
+                    modal_classical_particle[j,T]=modal_classical_particle[j,T]+mode_k_clas_part[i,T]    
+                    modal_quantum_particle[j,T]=modal_quantum_particle[j,T]+mode_k_quan_part[i,T]
+                
+                    modal_classical_wave[j,T]=modal_classical_wave[j,T]+mode_k_clas_wav[i,T]    
+                    modal_quantum_wave[j,T]=modal_quantum_wave[j,T]+mode_k_quan_wav[i,T]
            
             accumulative_kappa_quantum_particle[j,T]+=accumulative_kappa_quantum_particle[j-1,T]
             accumulative_kappa_classical_particle[j,T]+=accumulative_kappa_classical_particle[j-1,T]

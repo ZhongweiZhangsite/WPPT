@@ -20,10 +20,10 @@ coh_down= 0.1
 coh_number= 150
 Size_WP= 2.0
 Nsample= 20
-Omega_OR= True
-*CD_WC= False True
-decay_WC= True
-each_WC= True
+Omegafile= True
+*CD_cw= False
+ph_decay= True
+coh_decay= True
 Dimension= 1
 }
 WPpt{				
